@@ -1,0 +1,21 @@
+[package]
+name = "brine-program"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "brine_program"
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+brine-verifier = { path = "../brine-verifier" }
+pinocchio = "0.11.1"
+
+[dev-dependencies]
+mollusk-svm = "0.12.0"
+solana-account = "3.4.0"
+solana-instruction = "3.4.0"
+hex = "0.4"
+k256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+sha3 = "0.10"

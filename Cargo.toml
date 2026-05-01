@@ -1,0 +1,14 @@
+[workspace]
+members = [
+    "brine-keccak",
+    "brine-rlp",
+    "brine-verifier",
+    "brine-program",
+    "test-program",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+
