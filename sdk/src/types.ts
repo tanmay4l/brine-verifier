@@ -13,6 +13,7 @@ export interface InitializeParams {
 export interface UpdateConsensusParams {
   verifierAccount: PublicKey;
   slot: bigint;
+  chainId: bigint;
   execRoot: Bytes32;
   beaconRoot: Bytes32;
   /** Compact 64-byte secp256k1 signatures: [r: 32][s: 32] — no recovery byte */

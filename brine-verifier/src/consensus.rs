@@ -321,9 +321,13 @@ fn sub_be(a: &[u8; SCALAR_SIZE], b: &[u8], out: &mut [u8; SCALAR_SIZE]) {
 }
 
 fn bytes32_to_bn254_scalar(input: &[u8; 32]) -> [u8; SCALAR_SIZE] {
-    // Force into 254 bits so the value is always < BN254 scalar modulus.
     let mut out = *input;
     out[0] &= 0x3f;
+    if !lt_be(&out, &BN254_MODULUS_BE) {
+        let mut reduced = [0u8; SCALAR_SIZE];
+        sub_be(&out, &BN254_MODULUS_BE, &mut reduced);
+        out = reduced;
+    }
     out
 }
 
@@ -340,6 +344,9 @@ pub struct MultisigConsensusInput<'a> {
     pub finalized_slot: u64,
     pub execution_state_root: [u8; 32],
     pub beacon_block_root: [u8; 32],
+    pub chain_id: u64,
+    pub program_id: [u8; 32],
+    pub verifier_account: [u8; 32],
     pub signatures: &'a [[u8; 64]],
     pub recovery_ids: &'a [u8],
 }
@@ -358,9 +365,15 @@ pub fn encode_consensus_attestation_v1(
     finalized_slot: u64,
     execution_state_root: &[u8; 32],
     beacon_block_root: &[u8; 32],
+    chain_id: u64,
+    program_id: &[u8; 32],
+    verifier_account: &[u8; 32],
 ) -> [u8; 32] {
     Keccak256::hashv(&[
         CONSENSUS_ATTESTATION_DOMAIN,
+        &chain_id.to_be_bytes(),
+        program_id,
+        verifier_account,
         &finalized_slot.to_be_bytes(),
         execution_state_root,
         beacon_block_root,
@@ -389,6 +402,9 @@ pub fn apply_multisig_consensus_update<const G: usize>(
         input.finalized_slot,
         &input.execution_state_root,
         &input.beacon_block_root,
+        input.chain_id,
+        &input.program_id,
+        &input.verifier_account,
     );
 
     let mut seen: [[u8; 20]; G] = [[0u8; 20]; G];
@@ -413,16 +429,23 @@ pub fn apply_multisig_consensus_update<const G: usize>(
         return Err(VerifyError::ThresholdNotMet);
     }
 
-    apply_verified_update(state, VerifiedConsensusUpdate {
-        finalized_slot: input.finalized_slot,
-        execution_state_root: input.execution_state_root,
-        beacon_block_root: input.beacon_block_root,
-    })
+    apply_verified_update(
+        state,
+        VerifiedConsensusUpdate {
+            finalized_slot: input.finalized_slot,
+            execution_state_root: input.execution_state_root,
+            beacon_block_root: input.beacon_block_root,
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TEST_CHAIN_ID: u64 = 1;
+    const TEST_PROGRAM_ID: [u8; 32] = [0xBB; 32];
+    const TEST_VERIFIER_ACCOUNT: [u8; 32] = [0x01; 32];
 
     struct DeterministicZkVerifier;
     impl ZkConsensusVerifier for DeterministicZkVerifier {
@@ -519,6 +542,18 @@ mod tests {
         assert_eq!(&encoded[32..64], slot_expected.as_slice());
     }
 
+    #[test]
+    fn hash_to_scalar_reduces_values_above_bn254_modulus() {
+        let reduced = bytes32_to_bn254_scalar(&BN254_MODULUS_BE);
+        assert_eq!(reduced, [0u8; SCALAR_SIZE]);
+
+        let mut modulus_plus_five = BN254_MODULUS_BE;
+        modulus_plus_five[31] += 5;
+        let reduced = bytes32_to_bn254_scalar(&modulus_plus_five);
+        assert_eq!(reduced[31], 5);
+        assert!(reduced[..31].iter().all(|b| *b == 0));
+    }
+
     #[cfg(not(target_os = "solana"))]
     #[test]
     fn multisig_consensus_accepts_valid_threshold() {
@@ -544,7 +579,14 @@ mod tests {
         let finalized_slot = 1000u64;
         let exec_root = [0x11u8; 32];
         let beacon_root = [0x22u8; 32];
-        let message = encode_consensus_attestation_v1(finalized_slot, &exec_root, &beacon_root);
+        let message = encode_consensus_attestation_v1(
+            finalized_slot,
+            &exec_root,
+            &beacon_root,
+            TEST_CHAIN_ID,
+            &TEST_PROGRAM_ID,
+            &TEST_VERIFIER_ACCOUNT,
+        );
 
         let (sig1, r1) = sk1.sign_prehash_recoverable(&message).unwrap();
         let (sig2, r2) = sk2.sign_prehash_recoverable(&message).unwrap();
@@ -561,6 +603,9 @@ mod tests {
             finalized_slot,
             execution_state_root: exec_root,
             beacon_block_root: beacon_root,
+            chain_id: TEST_CHAIN_ID,
+            program_id: TEST_PROGRAM_ID,
+            verifier_account: TEST_VERIFIER_ACCOUNT,
             signatures: &sigs,
             recovery_ids: &recids,
         };
@@ -569,6 +614,56 @@ mod tests {
         let update = apply_multisig_consensus_update(&mut state, &input, &policy).unwrap();
         assert_eq!(update.finalized_slot, finalized_slot);
         assert_eq!(state.execution_state_root, exec_root);
+    }
+
+    #[cfg(not(target_os = "solana"))]
+    #[test]
+    fn multisig_consensus_rejects_cross_verifier_replay() {
+        use k256::ecdsa::SigningKey;
+        use sha3::Digest;
+
+        let sk = SigningKey::from_slice(&[0xA4u8; 32]).unwrap();
+        let pk = sk.verifying_key().to_encoded_point(false);
+        let h = sha3::Keccak256::digest(&pk.as_bytes()[1..65]);
+        let mut addr = [0u8; 20];
+        addr.copy_from_slice(&h[12..]);
+
+        let finalized_slot = 1000u64;
+        let exec_root = [0x11u8; 32];
+        let beacon_root = [0x22u8; 32];
+        let signed_for_account = [0x02u8; 32];
+        let message = encode_consensus_attestation_v1(
+            finalized_slot,
+            &exec_root,
+            &beacon_root,
+            TEST_CHAIN_ID,
+            &TEST_PROGRAM_ID,
+            &signed_for_account,
+        );
+        let (sig, recid) = sk.sign_prehash_recoverable(&message).unwrap();
+
+        let policy = MultisigConsensusPolicy::<1> {
+            guardian_addresses: [addr],
+            guardian_count: 1,
+            threshold: 1,
+        };
+        let sigs = [sig.to_bytes().into()];
+        let recids = [recid.to_byte()];
+        let input = MultisigConsensusInput {
+            finalized_slot,
+            execution_state_root: exec_root,
+            beacon_block_root: beacon_root,
+            chain_id: TEST_CHAIN_ID,
+            program_id: TEST_PROGRAM_ID,
+            verifier_account: TEST_VERIFIER_ACCOUNT,
+            signatures: &sigs,
+            recovery_ids: &recids,
+        };
+
+        assert_eq!(
+            apply_multisig_consensus_update(&mut ConsensusRootState::new(), &input, &policy),
+            Err(VerifyError::InvalidConsensusProof)
+        );
     }
 
     #[cfg(not(target_os = "solana"))]
@@ -585,7 +680,14 @@ mod tests {
 
         let exec_root = [0x33u8; 32];
         let beacon_root = [0x44u8; 32];
-        let message = encode_consensus_attestation_v1(1, &exec_root, &beacon_root);
+        let message = encode_consensus_attestation_v1(
+            1,
+            &exec_root,
+            &beacon_root,
+            TEST_CHAIN_ID,
+            &TEST_PROGRAM_ID,
+            &TEST_VERIFIER_ACCOUNT,
+        );
         let (sig, r) = sk.sign_prehash_recoverable(&message).unwrap();
         let sig_bytes: [u8; 64] = sig.to_bytes().into();
 
@@ -602,6 +704,9 @@ mod tests {
             finalized_slot: 1,
             execution_state_root: exec_root,
             beacon_block_root: beacon_root,
+            chain_id: TEST_CHAIN_ID,
+            program_id: TEST_PROGRAM_ID,
+            verifier_account: TEST_VERIFIER_ACCOUNT,
             signatures: &sigs,
             recovery_ids: &recids,
         };
@@ -630,7 +735,14 @@ mod tests {
         let guardian_addr = eth_addr(&guardian_sk);
         let exec_root = [0x55u8; 32];
         let beacon_root = [0x66u8; 32];
-        let message = encode_consensus_attestation_v1(2, &exec_root, &beacon_root);
+        let message = encode_consensus_attestation_v1(
+            2,
+            &exec_root,
+            &beacon_root,
+            TEST_CHAIN_ID,
+            &TEST_PROGRAM_ID,
+            &TEST_VERIFIER_ACCOUNT,
+        );
         let (rogue_sig, rogue_r) = rogue_sk.sign_prehash_recoverable(&message).unwrap();
 
         let policy = MultisigConsensusPolicy::<2> {
@@ -645,6 +757,9 @@ mod tests {
             finalized_slot: 2,
             execution_state_root: exec_root,
             beacon_block_root: beacon_root,
+            chain_id: TEST_CHAIN_ID,
+            program_id: TEST_PROGRAM_ID,
+            verifier_account: TEST_VERIFIER_ACCOUNT,
             signatures: &sigs,
             recovery_ids: &recids,
         };
@@ -669,7 +784,14 @@ mod tests {
 
         let exec_root = [0x77u8; 32];
         let beacon_root = [0x88u8; 32];
-        let message = encode_consensus_attestation_v1(5, &exec_root, &beacon_root);
+        let message = encode_consensus_attestation_v1(
+            5,
+            &exec_root,
+            &beacon_root,
+            TEST_CHAIN_ID,
+            &TEST_PROGRAM_ID,
+            &TEST_VERIFIER_ACCOUNT,
+        );
         let (sig, r) = sk.sign_prehash_recoverable(&message).unwrap();
 
         let policy = MultisigConsensusPolicy::<1> {
@@ -684,12 +806,18 @@ mod tests {
             finalized_slot: 5,
             execution_state_root: exec_root,
             beacon_block_root: beacon_root,
+            chain_id: TEST_CHAIN_ID,
+            program_id: TEST_PROGRAM_ID,
+            verifier_account: TEST_VERIFIER_ACCOUNT,
             signatures: &sigs,
             recovery_ids: &recids,
         };
 
         // Prime state with slot 10 — update to slot 5 is stale
-        let mut state = ConsensusRootState { finalized_slot: 10, ..ConsensusRootState::new() };
+        let mut state = ConsensusRootState {
+            finalized_slot: 10,
+            ..ConsensusRootState::new()
+        };
         assert_eq!(
             apply_multisig_consensus_update(&mut state, &input, &policy),
             Err(VerifyError::StaleConsensusUpdate),

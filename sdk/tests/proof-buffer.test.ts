@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { buildProofBuffer, parseProofBuffer } from "../src/proof-buffer.js";
+import {
+  buildProofBuffer,
+  parseProofBuffer,
+  MAX_PROOF_NODE_LEN,
+  MAX_PROOF_NODES_PER_LAYER,
+} from "../src/proof-buffer.js";
 
 describe("buildProofBuffer / parseProofBuffer", () => {
   it("round-trips empty proof", () => {
@@ -38,5 +43,44 @@ describe("buildProofBuffer / parseProofBuffer", () => {
 
   it("throws on truncated buffer", () => {
     expect(() => parseProofBuffer(new Uint8Array(3))).toThrow();
+  });
+
+  it("rejects too many nodes", () => {
+    const nodes = Array.from(
+      { length: MAX_PROOF_NODES_PER_LAYER + 1 },
+      () => new Uint8Array([1])
+    );
+    expect(() => buildProofBuffer(nodes, [])).toThrow(/accountNodes exceeds/);
+
+    const data = new Uint8Array(4);
+    new DataView(data.buffer).setUint16(0, MAX_PROOF_NODES_PER_LAYER + 1, true);
+    expect(() => parseProofBuffer(data)).toThrow(/too many account proof nodes/);
+  });
+
+  it("rejects empty nodes", () => {
+    expect(() => buildProofBuffer([new Uint8Array()], [])).toThrow(/empty node/);
+
+    const data = new Uint8Array(6);
+    new DataView(data.buffer).setUint16(0, 1, true);
+    expect(() => parseProofBuffer(data)).toThrow(/empty node/);
+  });
+
+  it("rejects oversized nodes", () => {
+    expect(() => buildProofBuffer([new Uint8Array(MAX_PROOF_NODE_LEN + 1)], [])).toThrow(
+      /node over/
+    );
+
+    const data = new Uint8Array(6 + MAX_PROOF_NODE_LEN + 1);
+    const view = new DataView(data.buffer);
+    view.setUint16(0, 1, true);
+    view.setUint16(4, MAX_PROOF_NODE_LEN + 1, true);
+    expect(() => parseProofBuffer(data)).toThrow(/node too large/);
+  });
+
+  it("rejects trailing bytes", () => {
+    const valid = buildProofBuffer([new Uint8Array([1])], []);
+    const padded = new Uint8Array(valid.data.length + 1);
+    padded.set(valid.data);
+    expect(() => parseProofBuffer(padded)).toThrow(/trailing bytes/);
   });
 });

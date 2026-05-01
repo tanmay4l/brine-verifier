@@ -51,7 +51,12 @@ impl VerifierConfig {
         out[6] = self.threshold;
         out[7] = 0;
         out[CONFIG_AUTH_OFFSET..CONFIG_ADDRS_OFFSET].copy_from_slice(&self.authority);
-        for (i, guardian) in self.guardian_addresses.iter().enumerate().take(MAX_GUARDIANS) {
+        for (i, guardian) in self
+            .guardian_addresses
+            .iter()
+            .enumerate()
+            .take(MAX_GUARDIANS)
+        {
             let off = CONFIG_ADDRS_OFFSET + i * 20;
             out[off..off + 20].copy_from_slice(guardian);
         }
@@ -79,17 +84,24 @@ impl VerifierConfig {
         let mut authority = [0u8; 32];
         authority.copy_from_slice(&input[CONFIG_AUTH_OFFSET..CONFIG_ADDRS_OFFSET]);
         let mut guardian_addresses = [[0u8; 20]; MAX_GUARDIANS];
-        for (i, guardian) in guardian_addresses.iter_mut().enumerate().take(MAX_GUARDIANS) {
+        for (i, guardian) in guardian_addresses
+            .iter_mut()
+            .enumerate()
+            .take(MAX_GUARDIANS)
+        {
             let off = CONFIG_ADDRS_OFFSET + i * 20;
             guardian.copy_from_slice(&input[off..off + 20]);
         }
-        Ok(Self { guardian_count, threshold, authority, guardian_addresses })
+        Ok(Self {
+            guardian_count,
+            threshold,
+            authority,
+            guardian_addresses,
+        })
     }
 
     pub fn is_initialized(input: &[u8]) -> bool {
-        input.len() == Self::LEN
-            && input[0..4] == CONFIG_MAGIC
-            && input[4] == CONFIG_VERSION
+        input.len() == Self::LEN && input[0..4] == CONFIG_MAGIC && input[4] == CONFIG_VERSION
     }
 
     pub fn initialize_in_place(out: &mut [u8]) -> Result<(), VerifyError> {
@@ -148,13 +160,15 @@ impl ConsensusStateAccount {
         execution_state_root.copy_from_slice(&input[16..48]);
         let mut beacon_block_root = [0u8; 32];
         beacon_block_root.copy_from_slice(&input[48..80]);
-        Ok(crate::ConsensusRootState { finalized_slot, execution_state_root, beacon_block_root })
+        Ok(crate::ConsensusRootState {
+            finalized_slot,
+            execution_state_root,
+            beacon_block_root,
+        })
     }
 
     pub fn is_initialized(input: &[u8]) -> bool {
-        input.len() == Self::LEN
-            && input[0..4] == CONSENSUS_MAGIC
-            && input[4] == CONSENSUS_VERSION
+        input.len() == Self::LEN && input[0..4] == CONSENSUS_MAGIC && input[4] == CONSENSUS_VERSION
     }
 
     pub fn initialize_in_place(out: &mut [u8]) -> Result<(), VerifyError> {

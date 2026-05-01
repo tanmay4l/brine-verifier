@@ -50,7 +50,7 @@ export function buildUpdateConsensusIx(
   params: UpdateConsensusParams,
   programId: PublicKey = BRINE_PROGRAM_ID
 ): TransactionInstruction {
-  const { verifierAccount, slot, execRoot, beaconRoot, signatures, recoveryIds } = params;
+  const { verifierAccount, slot, chainId, execRoot, beaconRoot, signatures, recoveryIds } = params;
 
   if (execRoot.length !== 32) throw new Error("execRoot must be 32 bytes");
   if (beaconRoot.length !== 32) throw new Error("beaconRoot must be 32 bytes");
@@ -62,18 +62,22 @@ export function buildUpdateConsensusIx(
   }
 
   const sigCount = signatures.length;
-  const data = new Uint8Array(1 + 8 + 32 + 32 + 1 + sigCount * 64 + sigCount);
+  const data = new Uint8Array(1 + 8 + 32 + 32 + 8 + 1 + sigCount * 64 + sigCount);
   let off = 0;
 
   data[off++] = 0x01;
 
   // slot as 8-byte little-endian
-  const view = new DataView(data.buffer, data.byteOffset + off, 8);
-  view.setBigUint64(0, slot, true);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  view.setBigUint64(off, slot, true);
   off += 8;
 
   data.set(execRoot, off);   off += 32;
   data.set(beaconRoot, off); off += 32;
+
+  view.setBigUint64(off, chainId, true);
+  off += 8;
+
   data[off++] = sigCount;
   for (const sig of signatures) { data.set(sig, off); off += 64; }
   for (const recid of recoveryIds) { data[off++] = recid; }

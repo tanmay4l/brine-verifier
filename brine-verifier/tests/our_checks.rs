@@ -8,10 +8,7 @@
 
 use brine_keccak::{Hasher, Keccak256};
 use brine_rlp::{decode, decode_exact, RlpError, RlpIter};
-use brine_verifier::{
-    verify_account_proof, verify_storage_proof,
-    VerifyError,
-};
+use brine_verifier::{verify_account_proof, verify_storage_proof, VerifyError};
 use serde::Deserialize;
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -185,10 +182,9 @@ fn ecrecover_returns_signers_ethereum_address() {
     use sha3::Digest;
 
     let sk = SigningKey::from_slice(&[
-        0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef,
-        0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef,
-        0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef,
-        0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef,
+        0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe,
+        0xef, 0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef, 0xde, 0xad, 0xbe, 0xef, 0xde, 0xad,
+        0xbe, 0xef,
     ])
     .unwrap();
 
@@ -228,7 +224,10 @@ fn ecrecover_two_different_keys_give_two_different_addresses() {
     let addr_a = ecrecover(&msg, rid_a.to_byte(), &sig_a.to_bytes().into()).unwrap();
     let addr_b = ecrecover(&msg, rid_b.to_byte(), &sig_b.to_bytes().into()).unwrap();
 
-    assert_ne!(addr_a, addr_b, "distinct keys must produce distinct addresses");
+    assert_ne!(
+        addr_a, addr_b,
+        "distinct keys must produce distinct addresses"
+    );
 }
 
 #[cfg(not(target_os = "solana"))]
@@ -412,9 +411,21 @@ fn account_proof_correct_inputs_succeed() {
 
     // Cross-check every field against the fixture's own reported values
     assert_eq!(account.nonce, from_hex_u256(&f.nonce), "nonce mismatch");
-    assert_eq!(account.balance, from_hex_u256(&f.balance), "balance mismatch");
-    assert_eq!(account.storage_root, from_hex32(&f.storage_root), "storage_root mismatch");
-    assert_eq!(account.code_hash, from_hex32(&f.code_hash), "code_hash mismatch");
+    assert_eq!(
+        account.balance,
+        from_hex_u256(&f.balance),
+        "balance mismatch"
+    );
+    assert_eq!(
+        account.storage_root,
+        from_hex32(&f.storage_root),
+        "storage_root mismatch"
+    );
+    assert_eq!(
+        account.code_hash,
+        from_hex32(&f.code_hash),
+        "code_hash mismatch"
+    );
 }
 
 #[test]
@@ -478,7 +489,15 @@ fn attestation_known_vector_matches_typescript_sdk() {
     let slot = 500u64;
     let exec = [0x11u8; 32];
     let beacon = [0x22u8; 32];
-    let hash = encode_consensus_attestation_v1(slot, &exec, &beacon);
-    let expected = hex::decode("e404a08230855f6eb498d01a601f41138849dd2f7ac398a0b429c2e89ceacd38").unwrap();
-    assert_eq!(&hash, expected.as_slice(), "attestation hash must match TypeScript SDK");
+    let program_id = [0xBBu8; 32];
+    let verifier_account = [0x01u8; 32];
+    let hash =
+        encode_consensus_attestation_v1(slot, &exec, &beacon, 1, &program_id, &verifier_account);
+    let expected =
+        hex::decode("de79a618f13c3bf5eb8efd43ec0cf7460f94dd425dfed51538dc88cfb5e15513").unwrap();
+    assert_eq!(
+        &hash,
+        expected.as_slice(),
+        "attestation hash must match TypeScript SDK"
+    );
 }

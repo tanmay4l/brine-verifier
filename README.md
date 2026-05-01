@@ -4,6 +4,15 @@ Ethereum state proof verification for Solana programs.
 
 `brine-verifier` lets Solana programs verify Ethereum account and storage proofs (`eth_getProof`) against a trusted execution state root.
 
+## Trust Model
+
+The deployed program verifies Ethereum MPT account and storage proofs against the
+latest execution state root stored in its verifier account. That root is updated
+by a configured secp256k1 guardian multisig, so production safety depends on the
+guardian set and its operations. Guardian attestations are domain-separated by
+chain id, Solana program id, and verifier account to prevent signatures from one
+deployment being replayed into another.
+
 ## Features
 
 - Ethereum MPT account + storage proof verification (`no_std`)

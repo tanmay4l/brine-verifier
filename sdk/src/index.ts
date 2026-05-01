@@ -18,7 +18,13 @@ export {
   buildRotateGuardiansIx,
 } from "./instructions.js";
 
-export { buildProofBuffer, parseProofBuffer } from "./proof-buffer.js";
+export {
+  buildProofBuffer,
+  parseProofBuffer,
+  MAX_PROOF_BUFFER_LEN,
+  MAX_PROOF_NODE_LEN,
+  MAX_PROOF_NODES_PER_LAYER,
+} from "./proof-buffer.js";
 
 export {
   proofResponseToBuffer,

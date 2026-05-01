@@ -20,6 +20,10 @@ const IX_UPDATE_CONSENSUS: u8 = 0x01;
 const IX_VERIFY_STORAGE: u8 = 0x02;
 const IX_ROTATE_GUARDIANS: u8 = 0x03;
 const CONSENSUS_OFFSET: usize = VerifierConfig::LEN;
+const MAX_PROOF_NODES_PER_LAYER: usize = 65;
+const MAX_PROOF_NODE_LEN: usize = 8 * 1024;
+const MAX_PROOF_BUFFER_LEN: usize = 64 * 1024;
+type ProofNodes<'a> = (Vec<&'a [u8]>, Vec<&'a [u8]>);
 
 fn process_instruction(
     program_id: &Address,
@@ -36,12 +40,7 @@ fn process_instruction(
     }
 }
 
-
-fn initialize(
-    program_id: &Address,
-    accounts: &mut [AccountView],
-    data: &[u8],
-) -> ProgramResult {
+fn initialize(program_id: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     if data.len() < 2 {
         return Err(ProgramError::InvalidInstructionData);
     }
@@ -67,7 +66,9 @@ fn initialize(
         auth.address().to_bytes()
     };
 
-    let verifier = accounts.get_mut(0).ok_or(ProgramError::NotEnoughAccountKeys)?;
+    let verifier = accounts
+        .get_mut(0)
+        .ok_or(ProgramError::NotEnoughAccountKeys)?;
     if !verifier.is_writable() || !verifier.owned_by(program_id) {
         return Err(ProgramError::InvalidAccountData);
     }
@@ -98,13 +99,12 @@ fn initialize(
     Ok(())
 }
 
-
 fn update_consensus(
     program_id: &Address,
     accounts: &mut [AccountView],
     data: &[u8],
 ) -> ProgramResult {
-    if data.len() < 73 {
+    if data.len() < 81 {
         return Err(ProgramError::InvalidInstructionData);
     }
     let mut slot_bytes = [0u8; 8];
@@ -117,8 +117,12 @@ fn update_consensus(
     let mut beacon_root = [0u8; 32];
     beacon_root.copy_from_slice(&data[40..72]);
 
-    let sig_count = data[72] as usize;
-    let sigs_end = 73 + sig_count * 64;
+    let mut chain_id_bytes = [0u8; 8];
+    chain_id_bytes.copy_from_slice(&data[72..80]);
+    let chain_id = u64::from_le_bytes(chain_id_bytes);
+
+    let sig_count = data[80] as usize;
+    let sigs_end = 81 + sig_count * 64;
     let recids_end = sigs_end + sig_count;
     if data.len() < recids_end {
         return Err(ProgramError::InvalidInstructionData);
@@ -127,15 +131,19 @@ fn update_consensus(
     let mut sigs: Vec<[u8; 64]> = Vec::with_capacity(sig_count);
     for i in 0..sig_count {
         let mut s = [0u8; 64];
-        s.copy_from_slice(&data[73 + i * 64..73 + (i + 1) * 64]);
+        s.copy_from_slice(&data[81 + i * 64..81 + (i + 1) * 64]);
         sigs.push(s);
     }
     let recids = &data[sigs_end..recids_end];
 
-    let verifier = accounts.get_mut(0).ok_or(ProgramError::NotEnoughAccountKeys)?;
+    let verifier = accounts
+        .get_mut(0)
+        .ok_or(ProgramError::NotEnoughAccountKeys)?;
     if !verifier.is_writable() || !verifier.owned_by(program_id) {
         return Err(ProgramError::InvalidAccountData);
     }
+    let verifier_account = verifier.address().to_bytes();
+    let program_key = program_id.to_bytes();
 
     let mut account_data = verifier
         .try_borrow_mut()
@@ -153,6 +161,9 @@ fn update_consensus(
         finalized_slot,
         execution_state_root: exec_root,
         beacon_block_root: beacon_root,
+        chain_id,
+        program_id: program_key,
+        verifier_account,
         signatures: &sigs,
         recovery_ids: recids,
     };
@@ -167,7 +178,6 @@ fn update_consensus(
         .map_err(map_verify_error)?;
     Ok(())
 }
-
 
 fn verify_storage(
     program_id: &Address,
@@ -203,16 +213,7 @@ fn verify_storage(
         .try_borrow()
         .map_err(|_| ProgramError::AccountBorrowFailed)?;
     let buf = &*proof_data;
-    if buf.len() < 4 {
-        return Err(ProgramError::InvalidAccountData);
-    }
-
-    let acct_node_count = u16::from_le_bytes([buf[0], buf[1]]) as usize;
-    let stor_node_count = u16::from_le_bytes([buf[2], buf[3]]) as usize;
-
-    let mut offset = 4usize;
-    let acct_nodes = read_nodes(buf, &mut offset, acct_node_count)?;
-    let stor_nodes = read_nodes(buf, &mut offset, stor_node_count)?;
+    let (acct_nodes, stor_nodes) = parse_proof_buffer(buf)?;
 
     let acct_proof: Vec<&[u8]> = acct_nodes.to_vec();
     let stor_proof: Vec<&[u8]> = stor_nodes.to_vec();
@@ -227,7 +228,6 @@ fn verify_storage(
     set_return_data(&storage_value.0);
     Ok(())
 }
-
 
 fn rotate_guardians(
     program_id: &Address,
@@ -260,7 +260,9 @@ fn rotate_guardians(
         auth.address().to_bytes()
     };
 
-    let verifier = accounts.get_mut(0).ok_or(ProgramError::NotEnoughAccountKeys)?;
+    let verifier = accounts
+        .get_mut(0)
+        .ok_or(ProgramError::NotEnoughAccountKeys)?;
     if !verifier.is_writable() || !verifier.owned_by(program_id) {
         return Err(ProgramError::InvalidAccountData);
     }
@@ -291,6 +293,27 @@ fn rotate_guardians(
     Ok(())
 }
 
+fn parse_proof_buffer(buf: &[u8]) -> Result<ProofNodes<'_>, ProgramError> {
+    if buf.len() < 4 || buf.len() > MAX_PROOF_BUFFER_LEN {
+        return Err(ProgramError::InvalidAccountData);
+    }
+
+    let acct_node_count = u16::from_le_bytes([buf[0], buf[1]]) as usize;
+    let stor_node_count = u16::from_le_bytes([buf[2], buf[3]]) as usize;
+    if acct_node_count > MAX_PROOF_NODES_PER_LAYER || stor_node_count > MAX_PROOF_NODES_PER_LAYER {
+        return Err(ProgramError::InvalidAccountData);
+    }
+
+    let mut offset = 4usize;
+    let acct_nodes = read_nodes(buf, &mut offset, acct_node_count)?;
+    let stor_nodes = read_nodes(buf, &mut offset, stor_node_count)?;
+    if offset != buf.len() {
+        return Err(ProgramError::InvalidAccountData);
+    }
+
+    Ok((acct_nodes, stor_nodes))
+}
+
 fn read_nodes<'a>(
     buf: &'a [u8],
     offset: &mut usize,
@@ -303,6 +326,9 @@ fn read_nodes<'a>(
         }
         let node_len = u16::from_le_bytes([buf[*offset], buf[*offset + 1]]) as usize;
         *offset += 2;
+        if node_len == 0 || node_len > MAX_PROOF_NODE_LEN {
+            return Err(ProgramError::InvalidAccountData);
+        }
         if *offset + node_len > buf.len() {
             return Err(ProgramError::InvalidAccountData);
         }
@@ -341,6 +367,10 @@ mod tests {
         VERIFIER_ACCOUNT_LEN,
     };
 
+    const TEST_CHAIN_ID: u64 = 1;
+    const TEST_PROGRAM_ID: [u8; 32] = [0xBB; 32];
+    const TEST_VERIFIER_ACCOUNT: [u8; 32] = [0x01; 32];
+
     fn make_verifier_account(
         guardian_count: u8,
         threshold: u8,
@@ -374,7 +404,14 @@ mod tests {
         let exec_root = [0x11u8; 32];
         let beacon_root = [0x22u8; 32];
         let slot = 500u64;
-        let message = encode_consensus_attestation_v1(slot, &exec_root, &beacon_root);
+        let message = encode_consensus_attestation_v1(
+            slot,
+            &exec_root,
+            &beacon_root,
+            TEST_CHAIN_ID,
+            &TEST_PROGRAM_ID,
+            &TEST_VERIFIER_ACCOUNT,
+        );
         let (sig, recid) = sk.sign_prehash_recoverable(&message).unwrap();
         let sig_bytes: [u8; 64] = sig.to_bytes().into();
 
@@ -386,6 +423,9 @@ mod tests {
             finalized_slot: slot,
             execution_state_root: exec_root,
             beacon_block_root: beacon_root,
+            chain_id: TEST_CHAIN_ID,
+            program_id: TEST_PROGRAM_ID,
+            verifier_account: TEST_VERIFIER_ACCOUNT,
             signatures: &[sig_bytes],
             recovery_ids: &[recid.to_byte()],
         };
@@ -448,6 +488,55 @@ mod tests {
 
         let mut offset = 4;
         let result = read_nodes(&buf, &mut offset, 1);
+        assert!(matches!(result, Err(ProgramError::InvalidAccountData)));
+    }
+
+    #[test]
+    fn proof_buffer_rejects_empty_node() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+
+        let mut offset = 4;
+        let result = read_nodes(&buf, &mut offset, 1);
+        assert!(matches!(result, Err(ProgramError::InvalidAccountData)));
+    }
+
+    #[test]
+    fn proof_buffer_rejects_oversized_node() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&((MAX_PROOF_NODE_LEN + 1) as u16).to_le_bytes());
+        buf.extend_from_slice(&vec![0u8; MAX_PROOF_NODE_LEN + 1]);
+
+        let mut offset = 4;
+        let result = read_nodes(&buf, &mut offset, 1);
+        assert!(matches!(result, Err(ProgramError::InvalidAccountData)));
+    }
+
+    #[test]
+    fn proof_buffer_rejects_too_many_nodes() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&((MAX_PROOF_NODES_PER_LAYER + 1) as u16).to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+
+        let result = parse_proof_buffer(&buf);
+        assert!(matches!(result, Err(ProgramError::InvalidAccountData)));
+    }
+
+    #[test]
+    fn proof_buffer_rejects_trailing_bytes() {
+        let node = b"node";
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&(node.len() as u16).to_le_bytes());
+        buf.extend_from_slice(node);
+        buf.push(0);
+
+        let result = parse_proof_buffer(&buf);
         assert!(matches!(result, Err(ProgramError::InvalidAccountData)));
     }
 }

@@ -9,7 +9,6 @@ use brine_verifier::{
     Groth16Bn254Verifier, Groth16VerifyingKey, ZkConsensusInput,
 };
 
-
 struct FourInputCircuit {
     pub_inputs: [Fr; 4],
 }
@@ -24,7 +23,6 @@ impl ConstraintSynthesizer<Fr> for FourInputCircuit {
     }
 }
 
-
 fn ark_g1_to_be64(p: &G1Affine) -> [u8; 64] {
     let x = p.x.into_bigint().to_bytes_be();
     let y = p.y.into_bigint().to_bytes_be();
@@ -33,7 +31,6 @@ fn ark_g1_to_be64(p: &G1Affine) -> [u8; 64] {
     out[32..].copy_from_slice(&y[..32]);
     out
 }
-
 
 fn ark_g2_to_be128(p: &G2Affine) -> [u8; 128] {
     let x_c0 = p.x.c0.into_bigint().to_bytes_be();
@@ -74,7 +71,9 @@ fn groth16_real_proof_end_to_end() {
 
     // Trusted setup (circuit structure only; concrete values not used).
     let (pk, ark_vk) = Groth16::<Bn254>::circuit_specific_setup(
-        FourInputCircuit { pub_inputs: [Fr::from(0u64); 4] },
+        FourInputCircuit {
+            pub_inputs: [Fr::from(0u64); 4],
+        },
         &mut rng,
     )
     .expect("groth16 setup failed");
@@ -82,7 +81,9 @@ fn groth16_real_proof_end_to_end() {
     // Prove with actual witness.
     let ark_proof = Groth16::<Bn254>::prove(
         &pk,
-        FourInputCircuit { pub_inputs: pub_inputs_fr },
+        FourInputCircuit {
+            pub_inputs: pub_inputs_fr,
+        },
         &mut rng,
     )
     .expect("groth16 prove failed");
@@ -124,7 +125,10 @@ fn groth16_real_proof_end_to_end() {
     let verifier = Groth16Bn254Verifier { vk: &brine_vk };
     let mut state = ConsensusRootState::new();
     let result = apply_zk_consensus_update(&mut state, &input, &verifier);
-    assert!(result.is_ok(), "brine-verifier rejected real proof: {result:?}");
+    assert!(
+        result.is_ok(),
+        "brine-verifier rejected real proof: {result:?}"
+    );
 
     let update = result.unwrap();
     assert_eq!(update.finalized_slot, slot);
@@ -143,7 +147,9 @@ fn groth16_rejects_truncated_proof() {
 
     let mut rng = StdRng::seed_from_u64(42);
     let (_, ark_vk) = Groth16::<Bn254>::circuit_specific_setup(
-        FourInputCircuit { pub_inputs: [Fr::from(0u64); 4] },
+        FourInputCircuit {
+            pub_inputs: [Fr::from(0u64); 4],
+        },
         &mut rng,
     )
     .unwrap();
@@ -154,7 +160,13 @@ fn groth16_rejects_truncated_proof() {
     let delta_g2 = ark_g2_to_be128(&ark_vk.delta_g2);
     let gamma_abc: Vec<[u8; 64]> = ark_vk.gamma_abc_g1.iter().map(ark_g1_to_be64).collect();
 
-    let brine_vk = Groth16VerifyingKey { alpha_g1, beta_g2, gamma_g2, delta_g2, gamma_abc_g1: &gamma_abc };
+    let brine_vk = Groth16VerifyingKey {
+        alpha_g1,
+        beta_g2,
+        gamma_g2,
+        delta_g2,
+        gamma_abc_g1: &gamma_abc,
+    };
     let verifier = Groth16Bn254Verifier { vk: &brine_vk };
 
     let input = ZkConsensusInput {

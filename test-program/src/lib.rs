@@ -155,10 +155,22 @@ mod tests {
         println!("┌─────────────────────────────────────┬────────────────┐");
         println!("│ Instruction                         │   CU consumed  │");
         println!("├─────────────────────────────────────┼────────────────┤");
-        println!("│ storage proof only    (7 nodes)     │  {:>12}  │", storage_cu);
-        println!("│ account proof only    (9 nodes)     │  {:>12}  │", acct_cu);
-        println!("│ full account+storage  (9+7 nodes)   │  {:>12}  │", full_cu);
-        println!("│ storage proof ×8      (stress)      │  {:>12}  │", stress_cu);
+        println!(
+            "│ storage proof only    (7 nodes)     │  {:>12}  │",
+            storage_cu
+        );
+        println!(
+            "│ account proof only    (9 nodes)     │  {:>12}  │",
+            acct_cu
+        );
+        println!(
+            "│ full account+storage  (9+7 nodes)   │  {:>12}  │",
+            full_cu
+        );
+        println!(
+            "│ storage proof ×8      (stress)      │  {:>12}  │",
+            stress_cu
+        );
         println!("└─────────────────────────────────────┴────────────────┘");
         println!();
 
@@ -167,5 +179,4 @@ mod tests {
         assert!(full_ok, "full proof mode failed");
         assert!(stress_ok, "stress mode failed");
     }
-
 }

@@ -36,8 +36,8 @@ fn weth_slot2_account_then_storage_proof_chain() {
 fn account_proof_returns_expected_storage_root() {
     // WETH storage root is embedded in ACCT_NODE_8 bytes [50..82].
     const EXPECTED_STORAGE_ROOT: [u8; 32] = [
-        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54,
-        6, 85, 39, 249, 69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
+        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54, 6, 85, 39, 249,
+        69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
     ];
 
     let account_state = verify_account_proof(
@@ -59,8 +59,8 @@ fn account_proof_returns_expected_storage_root() {
 fn storage_proof_returns_slot2_value() {
     // Storage root from account proof above.
     const STORAGE_ROOT: [u8; 32] = [
-        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54,
-        6, 85, 39, 249, 69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
+        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54, 6, 85, 39, 249,
+        69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
     ];
 
     let value = verify_storage_proof(
@@ -95,10 +95,14 @@ fn account_proof_rejects_tampered_node() {
     tampered[100] ^= 0xff;
     let proof: &[&[u8]] = &[
         &tampered,
-        &weth_fixture::ACCT_NODE_1, &weth_fixture::ACCT_NODE_2,
-        &weth_fixture::ACCT_NODE_3, &weth_fixture::ACCT_NODE_4,
-        &weth_fixture::ACCT_NODE_5, &weth_fixture::ACCT_NODE_6,
-        &weth_fixture::ACCT_NODE_7, &weth_fixture::ACCT_NODE_8,
+        &weth_fixture::ACCT_NODE_1,
+        &weth_fixture::ACCT_NODE_2,
+        &weth_fixture::ACCT_NODE_3,
+        &weth_fixture::ACCT_NODE_4,
+        &weth_fixture::ACCT_NODE_5,
+        &weth_fixture::ACCT_NODE_6,
+        &weth_fixture::ACCT_NODE_7,
+        &weth_fixture::ACCT_NODE_8,
     ];
     let result = verify_account_proof(&weth_fixture::STATE_ROOT, &weth_fixture::ETH_ADDR, proof);
     assert!(result.is_err(), "tampered node must be rejected");
@@ -107,8 +111,8 @@ fn account_proof_rejects_tampered_node() {
 #[test]
 fn storage_proof_rejects_wrong_slot() {
     const STORAGE_ROOT: [u8; 32] = [
-        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54,
-        6, 85, 39, 249, 69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
+        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54, 6, 85, 39, 249,
+        69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
     ];
     let wrong_slot = [0x99u8; 32];
     let result = verify_storage_proof(&STORAGE_ROOT, &wrong_slot, &weth_fixture::STORAGE_PROOF);
@@ -118,14 +122,10 @@ fn storage_proof_rejects_wrong_slot() {
 #[test]
 fn storage_proof_rejects_empty_proof() {
     const STORAGE_ROOT: [u8; 32] = [
-        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54,
-        6, 85, 39, 249, 69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
+        140, 4, 46, 87, 176, 237, 17, 118, 93, 163, 194, 224, 186, 110, 111, 54, 6, 85, 39, 249,
+        69, 61, 225, 167, 69, 105, 114, 125, 181, 5, 223, 83,
     ];
-    let result = verify_storage_proof(
-        &STORAGE_ROOT,
-        &weth_fixture::STORAGE_SLOT,
-        &[],
-    );
+    let result = verify_storage_proof(&STORAGE_ROOT, &weth_fixture::STORAGE_SLOT, &[]);
     assert!(result.is_err(), "empty proof must be rejected");
 }
 
@@ -168,11 +168,17 @@ fn proof_buffer_parse_and_verify_round_trip() {
     }
     assert_eq!(offset, buf.len());
 
-    let account_state =
-        verify_account_proof(&weth_fixture::STATE_ROOT, &weth_fixture::ETH_ADDR, &parsed_acct)
-            .expect("account proof");
-    let value =
-        verify_storage_proof(&account_state.storage_root, &weth_fixture::STORAGE_SLOT, &parsed_stor)
-            .expect("storage proof");
+    let account_state = verify_account_proof(
+        &weth_fixture::STATE_ROOT,
+        &weth_fixture::ETH_ADDR,
+        &parsed_acct,
+    )
+    .expect("account proof");
+    let value = verify_storage_proof(
+        &account_state.storage_root,
+        &weth_fixture::STORAGE_SLOT,
+        &parsed_stor,
+    )
+    .expect("storage proof");
     assert_eq!(value.0, weth_fixture::STORAGE_VALUE);
 }

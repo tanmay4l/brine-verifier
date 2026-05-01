@@ -52,7 +52,7 @@ describe("buildInitializeIx", () => {
 
 describe("buildUpdateConsensusIx", () => {
   const sig = new Uint8Array(64).fill(0x01);
-  const base = { verifierAccount: VERIFIER, slot: 1000n, execRoot: EXEC_ROOT, beaconRoot: BEACON_ROOT, signatures: [sig], recoveryIds: [0] };
+  const base = { verifierAccount: VERIFIER, slot: 1000n, chainId: 1n, execRoot: EXEC_ROOT, beaconRoot: BEACON_ROOT, signatures: [sig], recoveryIds: [0] };
 
   it("opcode is 0x01", () => {
     expect(buildUpdateConsensusIx(base, PROG).data[0]).toBe(0x01);
@@ -62,6 +62,12 @@ describe("buildUpdateConsensusIx", () => {
     const ix = buildUpdateConsensusIx(base, PROG);
     const view = new DataView(ix.data.buffer, ix.data.byteOffset + 1, 8);
     expect(view.getBigUint64(0, true)).toBe(1000n);
+  });
+
+  it("chain id is little-endian after roots", () => {
+    const ix = buildUpdateConsensusIx({ ...base, chainId: 8453n }, PROG);
+    const view = new DataView(ix.data.buffer, ix.data.byteOffset + 1 + 8 + 32 + 32, 8);
+    expect(view.getBigUint64(0, true)).toBe(8453n);
   });
 
   it("rejects mismatched sig/recid arrays", () => {
